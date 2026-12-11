@@ -135,7 +135,10 @@ public class Program
             return Results.BadRequest(new { success = false, message = "Invalid JSON body" });
         }
 
-        if (!body.TryGetProperty("payment_type", out var paymentTypeEl) || string.IsNullOrEmpty(paymentTypeEl.GetString()))
+        if (body.ValueKind != JsonValueKind.Object ||
+            !body.TryGetProperty("payment_type", out var paymentTypeEl) ||
+            paymentTypeEl.ValueKind != JsonValueKind.String ||
+            string.IsNullOrEmpty(paymentTypeEl.GetString()))
         {
             return Results.BadRequest(new
             {
@@ -268,6 +271,7 @@ public class Program
             var response = card.Charge(amount)
                 .WithCurrency(currency)
                 .WithStoredCredential(storedCredential)
+                .WithRequestMultiUseToken(true)
                 .Execute();
 
             if (response.ResponseCode == "00" || response.ResponseCode == "SUCCESS")
@@ -279,6 +283,7 @@ public class Program
                     data = new
                     {
                         transactionId = response.TransactionId,
+                        paymentMethodId = response.Token,
                         cardBrandTransactionId = response.CardBrandTransactionId,
                         status = response.ResponseMessage,
                         amount = (double)amount,

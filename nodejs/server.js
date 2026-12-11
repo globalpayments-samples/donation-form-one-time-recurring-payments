@@ -13,7 +13,9 @@ import {
     Channel,
     StoredCredentialInitiator,
     StoredCredentialType,
-    StoredCredentialSequence
+    StoredCredentialSequence,
+    ApiError,
+    GatewayError
 } from 'globalpayments-api';
 
 dotenv.config();
@@ -161,14 +163,13 @@ async function processOneTime(req, res) {
         }
 
     } catch (error) {
-        const name = error.constructor.name;
-        if (name === 'GatewayException') {
+        if (error instanceof GatewayError) {
             return res.status(400).json({
                 success: false,
                 message: 'Donation processing failed',
                 error: { code: 'GATEWAY_ERROR', details: error.message, timestamp: new Date().toISOString() }
             });
-        } else if (name === 'ApiException') {
+        } else if (error instanceof ApiError) {
             return res.status(400).json({
                 success: false,
                 message: 'API error',
@@ -212,11 +213,13 @@ async function processRecurring(req, res) {
         const response = await card.charge(parseFloat(amount))
             .withCurrency(currency)
             .withStoredCredentials(storedCredential)
+            .withRequestMultiUseToken(true)
             .execute();
 
         if (response.responseCode === '00' || response.responseCode === 'SUCCESS') {
             const data = {
                 transactionId: response.transactionId,
+                paymentMethodId: response.token || null,
                 cardBrandTransactionId: response.cardBrandTransactionId || null,
                 status: response.responseMessage,
                 amount: parseFloat(amount),
@@ -242,14 +245,13 @@ async function processRecurring(req, res) {
         }
 
     } catch (error) {
-        const name = error.constructor.name;
-        if (name === 'GatewayException') {
+        if (error instanceof GatewayError) {
             return res.status(400).json({
                 success: false,
                 message: 'Recurring donation setup failed',
                 error: { code: 'GATEWAY_ERROR', details: error.message, timestamp: new Date().toISOString() }
             });
-        } else if (name === 'ApiException') {
+        } else if (error instanceof ApiError) {
             return res.status(400).json({
                 success: false,
                 message: 'API error',
@@ -264,6 +266,14 @@ async function processRecurring(req, res) {
         }
     }
 }
+
+// Answer a malformed JSON body with JSON instead of the default HTML error page
+app.use((err, req, res, next) => {
+    if (err.type === 'entity.parse.failed') {
+        return res.status(400).json({ success: false, message: 'Invalid JSON body' });
+    }
+    next(err);
+});
 
 app.listen(port, '0.0.0.0', () => {
     console.log(`Server running at http://localhost:${port}`);
